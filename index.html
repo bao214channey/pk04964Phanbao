@@ -1,26 +1,947 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Trang Web Python Đầu Tiên</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #f4f4f9;
-            text-align: center;
-            padding-top: 100px;
-        }
-        h1 {
-            color: #2c3e50;
-        }
-        p {
-            color: #7f8c8d;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyKeep - Quản lý ghi chú cá nhân</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  {% if google_client_id %}
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  {% endif %}
+  <style>
+    /* Họa tiết nền ghi chú */
+    .pattern-none { background-image: none; }
+    .pattern-dots {
+      background-image: radial-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px);
+      background-size: 14px 14px;
+    }
+    .pattern-grid {
+      background-image:
+        linear-gradient(to right, rgba(0, 0, 0, 0.07) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0, 0, 0, 0.07) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+    .pattern-lines {
+      background-image: repeating-linear-gradient(
+        transparent,
+        transparent 23px,
+        rgba(0, 0, 0, 0.08) 24px
+      );
+    }
+    .sortable-ghost { opacity: 0.4; transform: scale(0.98); }
+    .drag-handle { cursor: grab; }
+    .drag-handle:active { cursor: grabbing; }
+  </style>
 </head>
-<body>
-    <h1>Xin chào, {{ name }}! 👋</h1>
-    <p>Trang web này được xây dựng thành công bằng Python và Flask.</p>
+<body class="bg-gray-100 text-gray-800 min-h-screen">
+
+  <!-- ================= AUTH MODAL / SCREEN ================= -->
+  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-lg p-8 border border-gray-200">
+      <div class="flex items-center gap-3 mb-6 justify-center">
+        <div class="w-11 h-11 rounded-xl bg-amber-400 flex items-center justify-center text-white text-xl shadow">
+          <i class="fa-regular fa-lightbulb"></i>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight">PyKeep</h1>
+      </div>
+
+      <div class="flex border-b mb-5">
+        <button id="tabLogin" onclick="switchAuthTab('login')" class="flex-1 pb-2 font-semibold border-b-2 border-amber-500 text-amber-600">Đăng nhập</button>
+        <button id="tabRegister" onclick="switchAuthTab('register')" class="flex-1 pb-2 font-semibold text-gray-400">Đăng ký</button>
+      </div>
+
+      <form id="authForm" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+        <div id="nameField" class="hidden">
+          <label class="block text-sm font-medium mb-1">Họ tên</label>
+          <input id="authName" type="text" placeholder="Nguyễn Văn A" class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Email</label>
+          <input id="authEmail" type="email" required placeholder="you@gmail.com" class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1">Mật khẩu</label>
+          <input id="authPassword" type="password" required placeholder="••••••••" class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
+        </div>
+
+        <label class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
+          <input id="rememberMe" type="checkbox" class="rounded text-amber-500 focus:ring-amber-400" />
+          Ghi nhớ email & mật khẩu vào LocalStorage
+        </label>
+
+        <p id="authError" class="text-sm text-red-500 hidden"></p>
+
+        <button id="authSubmitBtn" type="submit" class="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold rounded-lg transition">
+          Đăng nhập
+        </button>
+      </form>
+
+      <div class="my-5 flex items-center gap-3">
+        <hr class="flex-1" />
+        <span class="text-xs text-gray-400 uppercase">Hoặc</span>
+        <hr class="flex-1" />
+      </div>
+
+      <!-- Google Identity Services (nếu có Client ID thật) -->
+      {% if google_client_id %}
+      <div id="g_id_onload" data-client_id="{{ google_client_id }}" data-callback="handleRealGoogleResponse"></div>
+      <div class="g_id_signin flex justify-center mb-3" data-type="standard" data-size="large" data-width="350"></div>
+      {% endif %}
+
+      <!-- Nút đăng nhập Google nhanh (chế độ local/demo hoặc kích hoạt OAuth) -->
+      <button onclick="openGoogleDemoPrompt()" class="w-full py-2.5 border border-gray-300 hover:bg-gray-50 rounded-lg flex items-center justify-center gap-2.5 font-medium transition">
+        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" class="w-5 h-5" alt="Google" />
+        <span>Tiếp tục với Google</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= MAIN APP ================= -->
+  <div id="appScreen" class="hidden">
+    <!-- Header -->
+    <header class="bg-white border-b sticky top-0 z-30 shadow-sm">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-lg bg-amber-400 flex items-center justify-center text-white text-lg">
+            <i class="fa-regular fa-lightbulb"></i>
+          </div>
+          <span class="text-xl font-bold">PyKeep</span>
+        </div>
+
+        <!-- Tìm kiếm & Lọc mức độ ưu tiên -->
+        <div class="flex items-center gap-2 flex-1 max-w-xl">
+          <div class="relative flex-1">
+            <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-gray-400 text-sm"></i>
+            <input id="searchInput" oninput="renderNotes()" type="text" placeholder="Tìm kiếm ghi chú, công việc, cộng tác viên..."
+              class="w-full pl-9 pr-3 py-2 bg-gray-100 rounded-lg text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400" />
+          </div>
+          <select id="priorityFilter" onchange="renderNotes()" class="px-3 py-2 bg-gray-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-400">
+            <option value="all">Tất cả ưu tiên</option>
+            <option value="high">Ưu tiên Cao</option>
+            <option value="medium">Trung bình</option>
+            <option value="low">Thấp</option>
+          </select>
+        </div>
+
+        <!-- Thông tin user -->
+        <div class="flex items-center gap-3">
+          <div class="text-right hidden sm:block">
+            <p id="userNameDisplay" class="text-sm font-semibold leading-tight"></p>
+            <p id="userEmailDisplay" class="text-xs text-gray-500"></p>
+          </div>
+          <button onclick="logout()" class="px-3 py-1.5 text-sm bg-gray-100 hover:bg-red-50 hover:text-red-600 rounded-lg transition">
+            <i class="fa-solid fa-right-from-bracket mr-1"></i>Đăng xuất
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 py-6">
+      <!-- Khung tạo ghi chú mới (giống Google Keep) -->
+      <div class="max-w-2xl mx-auto mb-8">
+        <div id="createBox" class="bg-white rounded-2xl shadow-md border border-gray-200 overflow-hidden transition-all" style="background-color: #ffffff;">
+          <!-- Preview ảnh nếu đã tải lên -->
+          <div id="createImagePreviewWrap" class="relative hidden">
+            <img id="createImagePreview" class="w-full max-h-64 object-cover" />
+            <button onclick="clearCreateImage()" class="absolute top-2 right-2 bg-black/60 text-white w-8 h-8 rounded-full hover:bg-black">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          <div class="p-4 space-y-3">
+            <input id="createTitle" type="text" placeholder="Tiêu đề..." class="w-full bg-transparent font-semibold text-base focus:outline-none" />
+            <textarea id="createContent" rows="2" placeholder="Tạo ghi chú mới..." class="w-full bg-transparent text-sm resize-none focus:outline-none"></textarea>
+
+            <!-- Khu vực Task List -->
+            <div id="createTasksSection" class="hidden space-y-2 border-t pt-2 border-black/10">
+              <div id="createTasksList" class="space-y-1.5"></div>
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-plus text-xs text-gray-500"></i>
+                <input id="createNewTaskInput" type="text" placeholder="Thêm mục công việc và nhấn Enter..."
+                  onkeydown="if(event.key==='Enter'){event.preventDefault(); addCreateTask();}"
+                  class="flex-1 bg-transparent text-sm focus:outline-none border-b border-dashed border-gray-300 pb-0.5" />
+                <button onclick="addCreateTask()" class="text-xs px-2 py-1 bg-black/10 rounded hover:bg-black/20">Thêm</button>
+              </div>
+            </div>
+
+            <!-- Metadata chips (Priority, Reminder, Collaborators) -->
+            <div id="createMetaChips" class="flex flex-wrap gap-2 text-xs"></div>
+
+            <!-- Thanh công cụ chọn Background / Priority / Reminder / Collaborator / Image / Checklist -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/10">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <!-- Chọn Priority -->
+                <select id="createPriority" onchange="updateCreateChips()" title="Mức độ ưu tiên"
+                  class="text-xs px-2 py-1.5 rounded-lg bg-black/5 hover:bg-black/10 focus:outline-none cursor-pointer">
+                  <option value="low">🟢 Ưu tiên: Thấp</option>
+                  <option value="medium" selected>🟡 Ưu tiên: Trung bình</option>
+                  <option value="high">🔴 Ưu tiên: Cao</option>
+                </select>
+
+                <!-- Bật/Tắt Checklist -->
+                <button onclick="toggleCreateTasks()" title="Thêm danh sách công việc (Task List)"
+                  class="w-8 h-8 rounded-full hover:bg-black/10 flex items-center justify-center text-gray-700">
+                  <i class="fa-regular fa-square-check"></i>
+                </button>
+
+                <!-- Upload Ảnh -->
+                <label title="Thêm hình ảnh" class="w-8 h-8 rounded-full hover:bg-black/10 flex items-center justify-center text-gray-700 cursor-pointer">
+                  <i class="fa-regular fa-image"></i>
+                  <input type="file" accept="image/*" class="hidden" onchange="uploadImageFile(this, 'create')" />
+                </label>
+
+                <!-- Remind Me -->
+                <button onclick="togglePopover('createReminderPopover')" title="Nhắc tôi (Remind me)"
+                  class="w-8 h-8 rounded-full hover:bg-black/10 flex items-center justify-center text-gray-700">
+                  <i class="fa-regular fa-bell"></i>
+                </button>
+
+                <!-- Thêm người cộng tác -->
+                <button onclick="togglePopover('createCollabPopover')" title="Thêm người cộng tác"
+                  class="w-8 h-8 rounded-full hover:bg-black/10 flex items-center justify-center text-gray-700">
+                  <i class="fa-solid fa-user-plus"></i>
+                </button>
+
+                <!-- Chọn Background (Màu & Họa tiết) -->
+                <button onclick="togglePopover('createBgPopover')" title="Tùy chọn nền (Background)"
+                  class="w-8 h-8 rounded-full hover:bg-black/10 flex items-center justify-center text-gray-700">
+                  <i class="fa-solid fa-palette"></i>
+                </button>
+              </div>
+
+              <button onclick="createNote()" class="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold rounded-lg shadow-sm transition">
+                Lưu ghi chú
+              </button>
+            </div>
+
+            <!-- Popover: Reminder -->
+            <div id="createReminderPopover" class="hidden p-3 bg-white/95 rounded-xl border shadow-sm space-y-2">
+              <label class="text-xs font-semibold block">Chọn ngày giờ nhắc nhở:</label>
+              <div class="flex gap-2">
+                <input id="createReminder" type="datetime-local" onchange="updateCreateChips()" class="flex-1 text-xs border rounded px-2 py-1" />
+                <button onclick="document.getElementById('createReminder').value=''; updateCreateChips();" class="text-xs text-red-500 px-2">Xóa</button>
+              </div>
+            </div>
+
+            <!-- Popover: Collaborators -->
+            <div id="createCollabPopover" class="hidden p-3 bg-white/95 rounded-xl border shadow-sm space-y-2">
+              <label class="text-xs font-semibold block">Thêm email người cộng tác:</label>
+              <div class="flex gap-2">
+                <input id="createCollabInput" type="email" placeholder="colleague@gmail.com" class="flex-1 text-xs border rounded px-2 py-1" />
+                <button onclick="addCreateCollaborator()" class="text-xs bg-amber-500 text-white px-3 py-1 rounded">Thêm</button>
+              </div>
+            </div>
+
+            <!-- Popover: Background Options -->
+            <div id="createBgPopover" class="hidden p-3 bg-white/95 rounded-xl border shadow-sm space-y-2">
+              <div class="text-xs font-semibold">Màu nền:</div>
+              <div id="createColorPalette" class="flex flex-wrap gap-2"></div>
+              <div class="text-xs font-semibold pt-1">Họa tiết nền:</div>
+              <div class="flex gap-2 text-xs">
+                <button onclick="setCreatePattern('none')" class="px-2.5 py-1 border rounded hover:bg-gray-100">Trơn</button>
+                <button onclick="setCreatePattern('dots')" class="px-2.5 py-1 border rounded hover:bg-gray-100">Chấm bi</button>
+                <button onclick="setCreatePattern('grid')" class="px-2.5 py-1 border rounded hover:bg-gray-100">Lưới</button>
+                <button onclick="setCreatePattern('lines')" class="px-2.5 py-1 border rounded hover:bg-gray-100">Dòng kẻ</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hướng dẫn kéo thả -->
+      <div class="flex items-center justify-between mb-3 text-xs text-gray-500">
+        <span><i class="fa-solid fa-grip-vertical mr-1"></i>Kéo thả các thẻ ghi chú để sắp xếp lại vị trí</span>
+        <span id="notesCount">0 ghi chú</span>
+      </div>
+
+      <!-- Lưới hiển thị các ghi chú (SortableJS) -->
+      <div id="notesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start"></div>
+    </main>
+  </div>
+
+  <!-- ================= MODAL CHỈNH SỬA GHI CHÚ ================= -->
+  <div id="editModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div id="editModalCard" class="w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col bg-white border">
+      <div id="editImagePreviewWrap" class="relative hidden">
+        <img id="editImagePreview" class="w-full max-h-60 object-cover" />
+        <button onclick="clearEditImage()" class="absolute top-2 right-2 bg-black/60 text-white w-8 h-8 rounded-full">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3 overflow-y-auto flex-1">
+        <input id="editTitle" type="text" placeholder="Tiêu đề" class="w-full bg-transparent text-lg font-bold focus:outline-none" />
+        <textarea id="editContent" rows="4" placeholder="Nội dung ghi chú..." class="w-full bg-transparent text-sm focus:outline-none"></textarea>
+
+        <!-- Task List trong Modal -->
+        <div class="border-t border-black/10 pt-3 space-y-2">
+          <div class="text-xs font-semibold text-gray-600"><i class="fa-regular fa-square-check mr-1"></i>Danh sách công việc</div>
+          <div id="editTasksList" class="space-y-1.5"></div>
+          <div class="flex gap-2">
+            <input id="editNewTaskInput" type="text" placeholder="Thêm công việc mới..."
+              onkeydown="if(event.key==='Enter'){event.preventDefault(); addEditTask();}"
+              class="flex-1 bg-white/60 text-sm px-2 py-1 rounded border" />
+            <button onclick="addEditTask()" class="text-xs px-3 py-1 bg-black/10 hover:bg-black/20 rounded">Thêm</button>
+          </div>
+        </div>
+
+        <!-- Mức độ ưu tiên & Nhắc nhở -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-black/10 pt-3">
+          <div>
+            <label class="text-xs font-semibold block mb-1">Mức độ ưu tiên</label>
+            <select id="editPriority" class="w-full text-xs px-2 py-1.5 rounded border bg-white/80">
+              <option value="low">🟢 Thấp</option>
+              <option value="medium">🟡 Trung bình</option>
+              <option value="high">🔴 Cao</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold block mb-1">Nhắc nhở (Remind Me)</label>
+            <input id="editReminder" type="datetime-local" class="w-full text-xs px-2 py-1.5 rounded border bg-white/80" />
+          </div>
+        </div>
+
+        <!-- Người cộng tác -->
+        <div class="border-t border-black/10 pt-3 space-y-2">
+          <label class="text-xs font-semibold block">Người cộng tác (Collaborators)</label>
+          <div id="editCollabList" class="flex flex-wrap gap-1.5"></div>
+          <div class="flex gap-2">
+            <input id="editCollabInput" type="email" placeholder="Nhập email cộng tác viên..." class="flex-1 text-xs px-2 py-1.5 rounded border bg-white/80" />
+            <button onclick="addEditCollaborator()" class="text-xs px-3 py-1 bg-amber-500 text-white rounded">Thêm</button>
+          </div>
+        </div>
+
+        <!-- Background Options & Ảnh -->
+        <div class="border-t border-black/10 pt-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold">Màu & Họa tiết nền</span>
+            <label class="text-xs px-2.5 py-1 bg-white/80 border rounded cursor-pointer hover:bg-white">
+              <i class="fa-regular fa-image mr-1"></i>Đổi/Thêm ảnh
+              <input type="file" accept="image/*" class="hidden" onchange="uploadImageFile(this, 'edit')" />
+            </label>
+          </div>
+          <div id="editColorPalette" class="flex flex-wrap gap-2"></div>
+          <div class="flex gap-2 text-xs">
+            <button onclick="setEditPattern('none')" class="px-2 py-1 bg-white/70 border rounded">Trơn</button>
+            <button onclick="setEditPattern('dots')" class="px-2 py-1 bg-white/70 border rounded">Chấm bi</button>
+            <button onclick="setEditPattern('grid')" class="px-2 py-1 bg-white/70 border rounded">Lưới</button>
+            <button onclick="setEditPattern('lines')" class="px-2 py-1 bg-white/70 border rounded">Dòng kẻ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3 bg-black/5 flex items-center justify-between">
+        <button onclick="deleteEditingNote()" class="text-xs px-3 py-1.5 text-red-600 hover:bg-red-100 rounded-lg font-medium">
+          <i class="fa-regular fa-trash-can mr-1"></i>Xóa ghi chú
+        </button>
+        <div class="flex gap-2">
+          <button onclick="closeEditModal()" class="text-xs px-4 py-1.5 rounded-lg hover:bg-black/10">Đóng</button>
+          <button onclick="saveEditedNote()" class="text-xs px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold rounded-lg">Lưu thay đổi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast thông báo -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-gray-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg hidden z-50"></div>
+
+<script>
+  const COLORS = [
+    "#ffffff", "#faafa8", "#f39f76", "#fff8b8", "#e2f6d3",
+    "#b4ddd3", "#d4e4ed", "#d3bfdb", "#f6e2dd", "#e9e3d4"
+  ];
+
+  const PRIORITY_META = {
+    high:   { label: "Cao",        cls: "bg-red-100 text-red-700 border-red-300" },
+    medium: { label: "Trung bình", cls: "bg-amber-100 text-amber-800 border-amber-300" },
+    low:    { label: "Thấp",       cls: "bg-emerald-100 text-emerald-700 border-emerald-300" }
+  };
+
+  let authMode = "login";
+  let currentUser = null;
+  let allNotes = [];
+  let sortableInstance = null;
+  const alertedReminders = new Set();
+
+  // State tạo ghi chú mới
+  let createState = {
+    bg_color: "#ffffff",
+    bg_pattern: "none",
+    tasks: [],
+    collaborators: [],
+    image_url: ""
+  };
+
+  // State sửa ghi chú
+  let editState = null;
+
+  // ======================== INITIALIZATION ========================
+  window.addEventListener("DOMContentLoaded", () => {
+    renderColorPalettes();
+    loadSavedCredentials();
+    updateCreateChips();
+
+    // Khôi phục phiên đăng nhập
+    const savedUser = localStorage.getItem("pykeep_user");
+    if (savedUser) {
+      currentUser = JSON.parse(savedUser);
+      enterApp();
+    }
+
+    // Kiểm tra nhắc nhở mỗi 15 giây
+    setInterval(checkReminders, 15000);
+  });
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    setTimeout(() => t.classList.add("hidden"), 3500);
+  }
+
+  // ======================== AUTH & LOCALSTORAGE ========================
+  function loadSavedCredentials() {
+    const raw = localStorage.getItem("pykeep_remember_creds");
+    if (raw) {
+      try {
+        const creds = JSON.parse(raw);
+        document.getElementById("authEmail").value = creds.email || "";
+        document.getElementById("authPassword").value = creds.password || "";
+        document.getElementById("rememberMe").checked = true;
+      } catch {}
+    }
+  }
+
+  function switchAuthTab(mode) {
+    authMode = mode;
+    document.getElementById("nameField").classList.toggle("hidden", mode === "login");
+    document.getElementById("authSubmitBtn").textContent = mode === "login" ? "Đăng nhập" : "Tạo tài khoản";
+    document.getElementById("tabLogin").className = mode === "login"
+      ? "flex-1 pb-2 font-semibold border-b-2 border-amber-500 text-amber-600"
+      : "flex-1 pb-2 font-semibold text-gray-400";
+    document.getElementById("tabRegister").className = mode === "register"
+      ? "flex-1 pb-2 font-semibold border-b-2 border-amber-500 text-amber-600"
+      : "flex-1 pb-2 font-semibold text-gray-400";
+    document.getElementById("authError").classList.add("hidden");
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    const email = document.getElementById("authEmail").value.trim();
+    const password = document.getElementById("authPassword").value;
+    const name = document.getElementById("authName").value.trim();
+    const remember = document.getElementById("rememberMe").checked;
+
+    const endpoint = authMode === "login" ? "/api/login" : "/api/register";
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, name })
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      const errEl = document.getElementById("authError");
+      errEl.textContent = data.error || "Có lỗi xảy ra.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    // Lưu hoặc xóa mật khẩu trong localStorage theo lựa chọn người dùng
+    if (remember) {
+      localStorage.setItem("pykeep_remember_creds", JSON.stringify({ email, password }));
+    } else {
+      localStorage.removeItem("pykeep_remember_creds");
+    }
+
+    currentUser = data.user;
+    localStorage.setItem("pykeep_user", JSON.stringify(currentUser));
+    enterApp();
+  }
+
+  // Xác thực Google thật (khi cấu hình GOOGLE_CLIENT_ID)
+  async function handleRealGoogleResponse(response) {
+    const res = await fetch("/api/google-auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: response.credential })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      currentUser = data.user;
+      localStorage.setItem("pykeep_user", JSON.stringify(currentUser));
+      enterApp();
+    }
+  }
+
+  // Đăng nhập nhanh bằng Google ở môi trường local
+  async function openGoogleDemoPrompt() {
+    const email = prompt("Nhập email Google của bạn để đăng nhập nhanh:", "myname@gmail.com");
+    if (!email) return;
+    const res = await fetch("/api/google-auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, name: email.split("@")[0] })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      currentUser = data.user;
+      localStorage.setItem("pykeep_user", JSON.stringify(currentUser));
+      enterApp();
+      showToast("Đã đăng nhập bằng Google!");
+    }
+  }
+
+  function enterApp() {
+    document.getElementById("authScreen").classList.add("hidden");
+    document.getElementById("appScreen").classList.remove("hidden");
+    document.getElementById("userNameDisplay").textContent = currentUser.name;
+    document.getElementById("userEmailDisplay").textContent = currentUser.email;
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+    fetchNotes();
+  }
+
+  function logout() {
+    localStorage.removeItem("pykeep_user");
+    currentUser = null;
+    document.getElementById("appScreen").classList.add("hidden");
+    document.getElementById("authScreen").classList.remove("hidden");
+    loadSavedCredentials();
+  }
+
+  // ======================== PALETTES & POPOVERS ========================
+  function renderColorPalettes() {
+    const createEl = document.getElementById("createColorPalette");
+    const editEl = document.getElementById("editColorPalette");
+    COLORS.forEach(color => {
+      const btn1 = document.createElement("button");
+      btn1.type = "button";
+      btn1.className = "w-6 h-6 rounded-full border border-gray-300 hover:scale-110 transition";
+      btn1.style.backgroundColor = color;
+      btn1.onclick = () => setCreateColor(color);
+      createEl.appendChild(btn1);
+
+      const btn2 = document.createElement("button");
+      btn2.type = "button";
+      btn2.className = "w-6 h-6 rounded-full border border-gray-300 hover:scale-110 transition";
+      btn2.style.backgroundColor = color;
+      btn2.onclick = () => setEditColor(color);
+      editEl.appendChild(btn2);
+    });
+  }
+
+  function togglePopover(id) {
+    ["createReminderPopover", "createCollabPopover", "createBgPopover"].forEach(pid => {
+      const el = document.getElementById(pid);
+      if (pid === id) el.classList.toggle("hidden");
+      else el.classList.add("hidden");
+    });
+  }
+
+  // ======================== CREATE NOTE ========================
+  function setCreateColor(color) {
+    createState.bg_color = color;
+    document.getElementById("createBox").style.backgroundColor = color;
+  }
+
+  function setCreatePattern(pattern) {
+    createState.bg_pattern = pattern;
+    const box = document.getElementById("createBox");
+    box.classList.remove("pattern-none", "pattern-dots", "pattern-grid", "pattern-lines");
+    box.classList.add(`pattern-${pattern}`);
+  }
+
+  function toggleCreateTasks() {
+    document.getElementById("createTasksSection").classList.toggle("hidden");
+  }
+
+  function addCreateTask() {
+    const input = document.getElementById("createNewTaskInput");
+    const text = input.value.trim();
+    if (!text) return;
+    createState.tasks.push({ text, done: false });
+    input.value = "";
+    renderCreateTasks();
+  }
+
+  function renderCreateTasks() {
+    const container = document.getElementById("createTasksList");
+    container.innerHTML = createState.tasks.map((t, i) => `
+      <div class="flex items-center gap-2 text-sm">
+        <input type="checkbox" ${t.done ? "checked" : ""} onchange="createState.tasks[${i}].done = this.checked; renderCreateTasks();" />
+        <span class="flex-1 ${t.done ? "line-through text-gray-400" : ""}">${escapeHtml(t.text)}</span>
+        <button onclick="createState.tasks.splice(${i}, 1); renderCreateTasks();" class="text-xs text-gray-400 hover:text-red-500">✕</button>
+      </div>
+    `).join("");
+  }
+
+  function addCreateCollaborator() {
+    const input = document.getElementById("createCollabInput");
+    const email = input.value.trim().toLowerCase();
+    if (!email || createState.collaborators.includes(email)) return;
+    createState.collaborators.push(email);
+    input.value = "";
+    updateCreateChips();
+  }
+
+  function updateCreateChips() {
+    const wrap = document.getElementById("createMetaChips");
+    const priority = document.getElementById("createPriority").value;
+    const reminder = document.getElementById("createReminder").value;
+    let html = `<span class="px-2 py-0.5 rounded-full border ${PRIORITY_META[priority].cls}">Ưu tiên: ${PRIORITY_META[priority].label}</span>`;
+
+    if (reminder) {
+      html += `<span class="px-2 py-0.5 rounded-full bg-black/10"><i class="fa-regular fa-clock mr-1"></i>${reminder.replace("T", " ")}</span>`;
+    }
+    createState.collaborators.forEach((email, idx) => {
+      html += `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 flex items-center gap-1">
+        <i class="fa-solid fa-user"></i>${escapeHtml(email)}
+        <button onclick="createState.collaborators.splice(${idx},1); updateCreateChips();" class="ml-1 hover:text-red-600">×</button>
+      </span>`;
+    });
+    wrap.innerHTML = html;
+  }
+
+  async function uploadImageFile(inputEl, target) {
+    const file = inputEl.files[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await fetch("/api/upload", { method: "POST", body: formData });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Upload ảnh thất bại.");
+      return;
+    }
+
+    if (target === "create") {
+      createState.image_url = data.url;
+      document.getElementById("createImagePreview").src = data.url;
+      document.getElementById("createImagePreviewWrap").classList.remove("hidden");
+    } else if (target === "edit" && editState) {
+      editState.image_url = data.url;
+      document.getElementById("editImagePreview").src = data.url;
+      document.getElementById("editImagePreviewWrap").classList.remove("hidden");
+    }
+    inputEl.value = "";
+  }
+
+  function clearCreateImage() {
+    createState.image_url = "";
+    document.getElementById("createImagePreviewWrap").classList.add("hidden");
+  }
+
+  async function createNote() {
+    const title = document.getElementById("createTitle").value.trim();
+    const content = document.getElementById("createContent").value.trim();
+    const priority = document.getElementById("createPriority").value;
+    const reminder = document.getElementById("createReminder").value;
+
+    if (!title && !content && createState.tasks.length === 0 && !createState.image_url) {
+      showToast("Vui lòng nhập nội dung ghi chú.");
+      return;
+    }
+
+    const res = await fetch("/api/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        owner_email: currentUser.email,
+        title, content, priority, reminder,
+        bg_color: createState.bg_color,
+        bg_pattern: createState.bg_pattern,
+        tasks: createState.tasks,
+        collaborators: createState.collaborators,
+        image_url: createState.image_url
+      })
+    });
+
+    if (res.ok) {
+      // Reset form
+      document.getElementById("createTitle").value = "";
+      document.getElementById("createContent").value = "";
+      document.getElementById("createReminder").value = "";
+      document.getElementById("createPriority").value = "medium";
+      createState = { bg_color: "#ffffff", bg_pattern: "none", tasks: [], collaborators: [], image_url: "" };
+      setCreateColor("#ffffff");
+      setCreatePattern("none");
+      clearCreateImage();
+      renderCreateTasks();
+      updateCreateChips();
+      ["createReminderPopover", "createCollabPopover", "createBgPopover", "createTasksSection"].forEach(id => {
+        document.getElementById(id).classList.add("hidden");
+      });
+      await fetchNotes();
+      showToast("Đã lưu ghi chú!");
+    }
+  }
+
+  // ======================== FETCH, RENDER & DRAG-DROP ========================
+  async function fetchNotes() {
+    if (!currentUser) return;
+    const res = await fetch(`/api/notes?email=${encodeURIComponent(currentUser.email)}`);
+    allNotes = await res.json();
+    renderNotes();
+    checkReminders();
+  }
+
+  function renderNotes() {
+    const grid = document.getElementById("notesGrid");
+    const keyword = document.getElementById("searchInput").value.trim().toLowerCase();
+    const prioFilter = document.getElementById("priorityFilter").value;
+
+    const filtered = allNotes.filter(n => {
+      const matchPrio = prioFilter === "all" || n.priority === prioFilter;
+      const textBlob = [
+        n.title, n.content,
+        ...n.collaborators,
+        ...n.tasks.map(t => t.text)
+      ].join(" ").toLowerCase();
+      return matchPrio && textBlob.includes(keyword);
+    });
+
+    document.getElementById("notesCount").textContent = `${filtered.length} ghi chú`;
+
+    grid.innerHTML = filtered.map(note => {
+      const pMeta = PRIORITY_META[note.priority] || PRIORITY_META.medium;
+      const tasksHtml = note.tasks.length ? `
+        <div class="mt-2 space-y-1 border-t border-black/10 pt-2">
+          ${note.tasks.map((t, idx) => `
+            <label onclick="event.stopPropagation()" class="flex items-start gap-2 text-sm cursor-pointer">
+              <input type="checkbox" class="mt-1" ${t.done ? "checked" : ""} onchange="toggleCardTask(${note.id}, ${idx}, this.checked)" />
+              <span class="${t.done ? "line-through text-gray-500" : ""}">${escapeHtml(t.text)}</span>
+            </label>
+          `).join("")}
+        </div>
+      ` : "";
+
+      const collabHtml = note.collaborators.length ? `
+        <div class="flex flex-wrap items-center gap-1 mt-2">
+          ${note.collaborators.map(email => `
+            <span title="${escapeHtml(email)}" class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center uppercase">
+              ${escapeHtml(email[0] || "?")}
+            </span>
+          `).join("")}
+        </div>
+      ` : "";
+
+      const reminderHtml = note.reminder ? `
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/10 text-[11px] font-medium">
+          <i class="fa-regular fa-bell"></i>${escapeHtml(note.reminder.replace("T", " "))}
+        </span>
+      ` : "";
+
+      return `
+        <div data-id="${note.id}" onclick="openEditModal(${note.id})"
+          class="note-card rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition cursor-pointer overflow-hidden pattern-${note.bg_pattern}"
+          style="background-color: ${note.bg_color};">
+          ${note.image_url ? `<img src="${note.image_url}" class="w-full max-h-48 object-cover" />` : ""}
+          <div class="p-4">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="font-bold text-base break-words">${escapeHtml(note.title) || '<span class="text-gray-400 font-normal">Không tiêu đề</span>'}</h3>
+              <span class="drag-handle text-gray-400 hover:text-gray-700 px-1" onclick="event.stopPropagation()" title="Kéo để đổi vị trí">
+                <i class="fa-solid fa-grip-vertical"></i>
+              </span>
+            </div>
+
+            ${note.content ? `<p class="text-sm text-gray-700 whitespace-pre-wrap mt-1.5 break-words">${escapeHtml(note.content)}</p>` : ""}
+            ${tasksHtml}
+
+            <div class="flex flex-wrap items-center gap-1.5 mt-3">
+              <span class="px-2 py-0.5 rounded-full border text-[11px] font-medium ${pMeta.cls}">${pMeta.label}</span>
+              ${reminderHtml}
+            </div>
+
+            ${collabHtml}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    // Khởi tạo Drag & Drop (chỉ cho phép kéo thả khi không lọc)
+    if (sortableInstance) sortableInstance.destroy();
+    sortableInstance = Sortable.create(grid, {
+      animation: 180,
+      ghostClass: "sortable-ghost",
+      onEnd: async () => {
+        const orderedIds = Array.from(grid.children).map(el => Number(el.dataset.id));
+        await fetch("/api/notes/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ordered_ids: orderedIds })
+        });
+        // Cập nhật lại thứ tự mảng allNotes trong bộ nhớ
+        const map = new Map(allNotes.map(n => [n.id, n]));
+        allNotes = orderedIds.map(id => map.get(id)).filter(Boolean);
+        showToast("Đã lưu vị trí mới!");
+      }
+    });
+  }
+
+  async function toggleCardTask(noteId, taskIdx, isDone) {
+    const note = allNotes.find(n => n.id === noteId);
+    if (!note) return;
+    note.tasks[taskIdx].done = isDone;
+    await fetch(`/api/notes/${noteId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tasks: note.tasks })
+    });
+    renderNotes();
+  }
+
+  // ======================== EDIT MODAL ========================
+  function openEditModal(noteId) {
+    const note = allNotes.find(n => n.id === noteId);
+    if (!note) return;
+    editState = JSON.parse(JSON.stringify(note));
+
+    document.getElementById("editTitle").value = editState.title;
+    document.getElementById("editContent").value = editState.content;
+    document.getElementById("editPriority").value = editState.priority;
+    document.getElementById("editReminder").value = editState.reminder || "";
+
+    setEditColor(editState.bg_color);
+    setEditPattern(editState.bg_pattern);
+
+    if (editState.image_url) {
+      document.getElementById("editImagePreview").src = editState.image_url;
+      document.getElementById("editImagePreviewWrap").classList.remove("hidden");
+    } else {
+      document.getElementById("editImagePreviewWrap").classList.add("hidden");
+    }
+
+    renderEditTasks();
+    renderEditCollaborators();
+
+    const modal = document.getElementById("editModal");
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+  }
+
+  function closeEditModal() {
+    const modal = document.getElementById("editModal");
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+    editState = null;
+  }
+
+  function setEditColor(color) {
+    editState.bg_color = color;
+    document.getElementById("editModalCard").style.backgroundColor = color;
+  }
+
+  function setEditPattern(pattern) {
+    editState.bg_pattern = pattern;
+    const card = document.getElementById("editModalCard");
+    card.classList.remove("pattern-none", "pattern-dots", "pattern-grid", "pattern-lines");
+    card.classList.add(`pattern-${pattern}`);
+  }
+
+  function clearEditImage() {
+    editState.image_url = "";
+    document.getElementById("editImagePreviewWrap").classList.add("hidden");
+  }
+
+  function renderEditTasks() {
+    document.getElementById("editTasksList").innerHTML = editState.tasks.map((t, i) => `
+      <div class="flex items-center gap-2 text-sm">
+        <input type="checkbox" ${t.done ? "checked" : ""} onchange="editState.tasks[${i}].done = this.checked; renderEditTasks();" />
+        <input type="text" value="${escapeHtml(t.text)}" onchange="editState.tasks[${i}].text = this.value"
+          class="flex-1 bg-transparent border-b border-transparent focus:border-gray-400 focus:outline-none ${t.done ? "line-through text-gray-500" : ""}" />
+        <button onclick="editState.tasks.splice(${i}, 1); renderEditTasks();" class="text-xs text-gray-400 hover:text-red-500">✕</button>
+      </div>
+    `).join("");
+  }
+
+  function addEditTask() {
+    const input = document.getElementById("editNewTaskInput");
+    const text = input.value.trim();
+    if (!text) return;
+    editState.tasks.push({ text, done: false });
+    input.value = "";
+    renderEditTasks();
+  }
+
+  function renderEditCollaborators() {
+    document.getElementById("editCollabList").innerHTML = editState.collaborators.map((email, i) => `
+      <span class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs flex items-center gap-1.5">
+        ${escapeHtml(email)}
+        <button onclick="editState.collaborators.splice(${i}, 1); renderEditCollaborators();" class="hover:text-red-600">×</button>
+      </span>
+    `).join("");
+  }
+
+  function addEditCollaborator() {
+    const input = document.getElementById("editCollabInput");
+    const email = input.value.trim().toLowerCase();
+    if (!email || editState.collaborators.includes(email)) return;
+    editState.collaborators.push(email);
+    input.value = "";
+    renderEditCollaborators();
+  }
+
+  async function saveEditedNote() {
+    const payload = {
+      title: document.getElementById("editTitle").value.trim(),
+      content: document.getElementById("editContent").value.trim(),
+      priority: document.getElementById("editPriority").value,
+      reminder: document.getElementById("editReminder").value,
+      bg_color: editState.bg_color,
+      bg_pattern: editState.bg_pattern,
+      tasks: editState.tasks,
+      collaborators: editState.collaborators,
+      image_url: editState.image_url
+    };
+
+    const res = await fetch(`/api/notes/${editState.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      closeEditModal();
+      await fetchNotes();
+      showToast("Đã cập nhật ghi chú!");
+    }
+  }
+
+  async function deleteEditingNote() {
+    if (!confirm("Bạn có chắc muốn xóa ghi chú này?")) return;
+    await fetch(`/api/notes/${editState.id}`, { method: "DELETE" });
+    closeEditModal();
+    await fetchNotes();
+    showToast("Đã xóa ghi chú.");
+  }
+
+  // ======================== REMINDER ENGINE ========================
+  function checkReminders() {
+    const now = Date.now();
+    allNotes.forEach(note => {
+      if (!note.reminder) return;
+      const key = `${note.id}_${note.reminder}`;
+      const remindTime = new Date(note.reminder).getTime();
+      if (remindTime <= now && !alertedReminders.has(key)) {
+        alertedReminders.add(key);
+        const msg = `Nhắc nhở: ${note.title || note.content || "Bạn có một ghi chú đến hạn!"}`;
+        showToast("🔔 " + msg);
+        if ("Notification" in window && Notification.permission === "granted") {
+          new Notification("PyKeep - Remind Me", { body: msg });
+        }
+      }
+    });
+  }
+</script>
 </body>
 </html>
